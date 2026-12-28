@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gym Log</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#14532d"><link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f4f5f4;--card:#fff;--fg:#17201a;--mut:#647067;--acc:#166534;--line:#d5dbd6}
+@media(prefers-color-scheme:dark){:root{--bg:#101411;--card:#1a201c;--fg:#eef3ef;--mut:#9aa79e;--acc:#22c55e;--line:#323b35}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif;padding:14px 14px 90px;max-width:520px;margin:auto}
+h1{font-size:22px;margin:4px 0}h2{font-size:17px;margin:0}p{margin:4px 0;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0}
+.row{display:grid;grid-template-columns:24px 1fr 1fr 48px;gap:8px;align-items:center;margin-top:8px}
+input[type=number]{width:100%;padding:10px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
+button{font:inherit;padding:11px 14px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
+button.on,button.main{background:var(--acc);border-color:var(--acc);color:#fff}
+.full{width:100%;margin-top:8px}.tabs{display:flex;gap:8px;margin-top:8px}.tabs button{flex:1}
+#timer{position:fixed;left:0;right:0;bottom:0;padding:14px;background:var(--acc);color:#fff;text-align:center;font-size:20px;display:none}
+</style></head><body>
+<h1>Gym Log</h1><p id="status"></p>
+<div class="tabs"><button id="tA">Workout A</button><button id="tB">Workout B</button></div>
+<div id="list"></div>
+<button class="main full" id="finish">Finish workout</button>
+<div class="card"><h2>History</h2><div id="hist"></div>
+<button class="full" id="exp">Export backup</button>
+<button class="full" id="imp">Restore backup</button><input type="file" id="file" accept=".json" hidden></div>
+<div id="timer"></div>
+<script>
+// [name, type, cue]; type: w = weight+reps, r = reps only, s = seconds
+const PLAN={
+A:[["Leg press","w","Feet shoulder width, don't snap knees straight"],["Machine chest press","w","Handles at mid-chest"],["Seated cable row","w","Pull to lower ribs, don't swing"],["Dumbbell Romanian deadlift","w","Hips back, flat back, soft knees"],["Dumbbell shoulder press","w","Sit upright, don't arch"],["Plank","s","Hold 20-30 sec"]],
+B:[["Goblet squat","w","Dumbbell at chest, knees follow toes"],["Lat pulldown","w","Pull to upper chest"],["Incline dumbbell press","w","Bench at about 30 degrees"],["Leg curl","w","Slow on the way down"],["Calf raise","w","Full stretch, pause at top"],["Dumbbell curl","w","Elbows by your sides"],["Triceps pushdown","w","Only forearms move"],["Dead bug","r","Lower back stays on floor, reps per side"]]};
+const KEY="gymlog1";
+let mem={history:[],draft:null},saveOK=true;
+try{const s=localStorage.getItem(KEY);if(s)mem=JSON.parse(s)}catch(e){saveOK=false}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(mem));saveOK=true}catch(e){saveOK=false}status()}
+const $=id=>document.getElementById(id);
+function nextDay(){const h=mem.history;return h.length&&h[h.length-1].day==="A"?"B":"A"}
+if(!mem.draft)mem.draft={day:nextDay(),sets:{},cardio:{}};
+const sessionsDone=()=>mem.history.length;
+const nSets=()=>sessionsDone()>=6?3:2;
+function last(name){for(let i=mem.history.length-1;i>=0;i--){const s=mem.history[i].sets[name];if(s&&s.some(x=>x&&x.done))return s.filter(x=>x&&x.done)}return null}
+function status(){$("status").textContent="Session "+(sessionsDone()+1)+" · "+nSets()+" sets of 8-12, leave 3 reps in the tank"+(saveOK?"":" · WARNING: not saving on this device")}
+function el(tag,props,parent){const e=Object.assign(document.createElement(tag),props);if(parent)parent.appendChild(e);return e}
+function num(obj,key,ph,parent){const i=el("input",{type:"number",inputMode:"decimal",min:"0",placeholder:ph,value:obj[key]??""},parent);i.oninput=()=>{obj[key]=i.value;save()};return i}
+let tick;
+function rest(){clearInterval(tick);const end=Date.now()+90000,t=$("timer");t.style.display="block";
+const run=()=>{const s=Math.ceil((end-Date.now())/1000);if(s<=0){clearInterval(tick);t.textContent="Rest done, go (tap to close)";if(navigator.vibrate)navigator.vibrate([300,100,300])}else t.textContent="Rest "+s+"s (tap to skip)"};run();tick=setInterval(run,500)}
+$("timer").onclick=()=>{clearInterval(tick);$("timer").style.display="none"};
+function check(obj,parent,label,after){const b=el("button",{type:"button",textContent:label,className:obj.done?"on":""},parent);b.onclick=()=>{obj.done=!obj.done;b.className=obj.done?"on":"";save();if(obj.done&&after)after()};return b}
+function render(){
+const d=mem.draft,L=$("list");L.textContent="";
+$("tA").className=d.day==="A"?"on":"";$("tB").className=d.day==="B"?"on":"";
+const w=el("div",{className:"card"},L);el("h2",{textContent:"Warm-up"},w);el("p",{textContent:"5 min easy bike or walk"},w);
+d.cardio.warm??={};check(d.cardio.warm,w,"Done").className+=" full";
+for(const[name,type,cue]of PLAN[d.day]){
+ const c=el("div",{className:"card"},L);el("h2",{textContent:name},c);el("p",{textContent:cue},c);
+ const prev=last(name);
+ el("p",{textContent:prev?"Last: "+prev.map(s=>type==="w"?(s.kg||"?")+"kg × "+(s.reps||"?"):(s.reps||"?")+(type==="s"?"s":" reps")).join(", "):"First time: start light"},c);
+ if(type==="w"&&prev&&prev.length>=2&&prev.every(s=>+s.reps>=12))el("p",{textContent:"You hit 12 on every set. Go up one weight step."},c);
+ d.sets[name]??=[];
+ for(let i=0;i<nSets();i++){
+  const s=d.sets[name][i]??={};
+  if(prev&&s.kg===undefined&&prev[i])s.kg=prev[i].kg;
+  const r=el("div",{className:"row"},c);el("span",{textContent:i+1},r);
+  if(type==="w")num(s,"kg","kg",r);else el("span",{},r);
+  num(s,"reps",type==="s"?"sec":"reps",r);check(s,r,"✓",rest)}
+}
+const k=el("div",{className:"card"},L);el("h2",{textContent:"Cardio"},k);el("p",{textContent:"15 min incline walk or bike, you can still talk"},k);
+d.cardio.main??={};const r=el("div",{className:"row"},k);el("span",{},r);num(d.cardio.main,"min","minutes",r);el("span",{},r);check(d.cardio.main,r,"✓");
+}
+function history(){const H=$("hist");H.textContent="";if(!mem.history.length)el("p",{textContent:"No workouts yet"},H);
+for(const h of mem.history.slice(-10).reverse()){const n=Object.values(h.sets).flat().filter(s=>s&&s.done).length;el("p",{textContent:h.date+" · Workout "+h.day+" · "+n+" sets · "+(h.cardio.main?.min||0)+" min cardio"},H)}}
+function pick(day){mem.draft.day=day;save();render()}
+$("tA").onclick=()=>pick("A");$("tB").onclick=()=>pick("B");
+$("finish").onclick=()=>{const d=mem.draft;
+ const names=PLAN[d.day].map(x=>x[0]);const sets={};for(const n of names)sets[n]=d.sets[n]||[];
+ if(!Object.values(sets).flat().some(s=>s.done)){alert("Tick at least one set first.");return}
+ if(!confirm("Finish and save this workout?"))return;
+ mem.history.push({date:new Date().toLocaleDateString("en-GB"),day:d.day,sets,cardio:d.cardio});
+ mem.draft={day:nextDay(),sets:{},cardio:{}};save();render();history();scrollTo(0,0)};
+$("exp").onclick=()=>{const a=el("a",{href:URL.createObjectURL(new Blob([JSON.stringify(mem)],{type:"application/json"})),download:"gymlog-backup.json"});a.click()};
+$("imp").onclick=()=>$("file").click();
+$("file").onchange=async e=>{try{const m=JSON.parse(await e.target.files[0].text());if(!Array.isArray(m.history)||!m.draft)throw 0;if(confirm("Replace current data with this backup?")){mem=m;save();render();history()}}catch(x){alert("Not a valid backup file.")}};
+render();history();status();
+if("serviceWorker"in navigator){navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{$("status").textContent+=" · Ready offline"}).catch(()=>{})}
+</script></body></html>
